@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.authStateFlow
 import com.example.auth.signOutUser
+import com.example.data.preferences.LocalSessionProfile
 import com.example.data.preferences.ThemePreferences
 import com.example.firebase.configureAppCheck
 import com.example.ui.KaryaApp
@@ -31,6 +32,7 @@ import com.example.ui.viewmodel.KaryaViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class RootStage {
     SPLASH,
@@ -50,6 +52,9 @@ class MainActivity : ComponentActivity() {
             val themePrefs = remember { ThemePreferences(applicationContext) }
             val themePreference by themePrefs.themePreference.collectAsStateWithLifecycle(
                 initialValue = ThemePreference.SYSTEM
+            )
+            val localSession by themePrefs.localSession.collectAsStateWithLifecycle(
+                initialValue = LocalSessionProfile()
             )
             val auth = remember { Firebase.auth }
             val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(
@@ -73,9 +78,10 @@ class MainActivity : ComponentActivity() {
 
             KaryaAiTheme(themePreference = themePreference) {
                 val user = currentUser
+                val hasActiveSession = user != null || localSession.active
                 val stage = when {
                     !splashComplete -> RootStage.SPLASH
-                    user == null -> RootStage.AUTH
+                    !hasActiveSession -> RootStage.AUTH
                     else -> RootStage.APP
                 }
 
@@ -86,17 +92,34 @@ class MainActivity : ComponentActivity() {
                 ) { targetStage ->
                     when (targetStage) {
                         RootStage.SPLASH -> SmoothSplashScreen()
-                        RootStage.AUTH -> AuthScreen(onAuthSuccess = {})
+                        RootStage.AUTH -> AuthScreen(
+                            onAuthSuccess = {},
+                            onContinueLocalSession = { name, email ->
+                                scope.launch {
+                                    themePrefs.setLocalSession(name, email)
+                                }
+                            }
+                        )
                         RootStage.APP -> {
-                            val activeUser = user ?: return@Crossfade
-                            key(activeUser.uid) {
-                                val viewModel: KaryaViewModel = viewModel(key = activeUser.uid)
+                            val sessionKey = user?.uid ?: "local_${localSession.email}"
+                            val displayName = user?.displayName?.takeIf { it.isNotBlank() }
+                                ?: localSession.displayName.takeIf { it.isNotBlank() }
+                                ?: "Pengguna MirzzAiCode"
+                            val displayEmail = user?.email?.takeIf { it.isNotBlank() }
+                                ?: localSession.email.takeIf { it.isNotBlank() }
+                                ?: "Mode Lokal • Gratis"
+
+                            key(sessionKey) {
+                                val viewModel: KaryaViewModel = viewModel(key = sessionKey)
                                 KaryaApp(
                                     viewModel = viewModel,
-                                    userDisplayName = activeUser.displayName,
-                                    userEmail = activeUser.email,
+                                    userDisplayName = displayName,
+                                    userEmail = displayEmail,
                                     onSignOut = {
                                         viewModel.stopGeneration()
+                                        scope.launch {
+                                            themePrefs.clearLocalSession()
+                                        }
                                         signOutUser(
                                             credentialManager = credentialManager,
                                             scope = scope

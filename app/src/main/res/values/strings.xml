@@ -42,4 +42,5 @@
     <string name="apk_builder_guide">Alat &amp; Panduan Build APK</string>
     <string name="enhance_prompt">Perkaya prompt</string>
     <string name="frame_toggle">Ganti bingkai pratinjau</string>
+    <string name="continue_without_account">Lanjutkan tanpa masuk (Mode Lokal)</string>
 </resources>
